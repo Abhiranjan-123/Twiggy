@@ -1,4 +1,4 @@
-import path from "path";
+﻿import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import crypto from "crypto";
@@ -141,7 +141,7 @@ async function getOrCreateAgentUser() {
 
 async function analyzePromptWithGemini(prompt) {
   const cleanPrompt = sanitizeUntrustedText(prompt, 500);
-  const priceMatch = cleanPrompt.match(/(?:under|below|within|budget|max|₹|rs\.?)\s*(\d{2,5})/i);
+  const priceMatch = cleanPrompt.match(/(?:under|below|within|budget|max|â‚¹|rs\.?)\s*(\d{2,5})/i);
   const fallbackMaxPrice = priceMatch ? Number(priceMatch[1]) : 500;
   const lower = cleanPrompt.toLowerCase();
   const fallbackDiet = /\bnon[\s-]?veg\b|\bnonveg\b|\bchicken\b|\bmutton\b|\bfish\b/.test(lower)
@@ -161,7 +161,7 @@ async function analyzePromptWithGemini(prompt) {
       maxPrice: fallbackMaxPrice,
       exclude: fallbackExclude,
       query: "",
-      summary: `${fallbackDiet} dishes under ₹${fallbackMaxPrice}`,
+      summary: `${fallbackDiet} dishes under â‚¹${fallbackMaxPrice}`,
       provider: "heuristic-no-key",
     };
   }
@@ -211,7 +211,7 @@ Rules:
       query: sanitizeUntrustedText(parsed.query || "", 80),
       summary:
         sanitizeUntrustedText(parsed.summary || "", 140) ||
-        `${fallbackDiet} dishes under ₹${fallbackMaxPrice}`,
+        `${fallbackDiet} dishes under â‚¹${fallbackMaxPrice}`,
       provider: `gemini:${GEMINI_MODEL}`,
     };
   } catch {
@@ -220,7 +220,7 @@ Rules:
       maxPrice: fallbackMaxPrice,
       exclude: fallbackExclude,
       query: "",
-      summary: `${fallbackDiet} dishes under ₹${fallbackMaxPrice}`,
+      summary: `${fallbackDiet} dishes under â‚¹${fallbackMaxPrice}`,
       provider: "heuristic-fallback",
     };
   }
@@ -578,7 +578,16 @@ app.post("/api/agent/cancel", async (req, res) => {
 async function start() {
   await connectDB();
   startOrderSimulator(Order);
+<<<<<<< Updated upstream
   app.listen(PORT, "0.0.0.0", () => {
+=======
+  const PORT = Number(process.env.PORT || process.env.MCP_SERVER_PORT || 4100);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Listening on :${PORT}`);
+});=> {
+  console.log(`Listening on :${PORT}`);
+});=> {
+>>>>>>> Stashed changes
     console.log(`Simple Gemini + MCP server1 running on :${PORT} (no auth token required)`);
   });
 }
