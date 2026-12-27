@@ -20,6 +20,11 @@ function getRecKey(rec, idx = 0) {
   return String(rec?.dishId || rec?.externalId || rec?.id || idx);
 }
 
+function isTerminalStatus(status) {
+  const s = String(status || "").toUpperCase();
+  return s === "DELIVERED" || s === "CANCELLED";
+}
+
 function getLiveCoords() {
   return new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -62,13 +67,20 @@ function buildAuthHeaders(token) {
 
 export default function GenieChatWidget({
   api,
-  agentApi = "http://localhost:4100",
+  agentApi,
   token,
   userAddress = "",
   onOrderPlaced,
 }) {
-  const coreApi = String(api || "http://localhost:4000").replace(/\/+$/, "");
-  const mcpAgentApi = String(agentApi || "http://localhost:4100").replace(/\/+$/, "");
+  const coreApi = String(
+    api || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"
+  ).replace(/\/+$/, "");
+  const mcpAgentApi = String(
+    agentApi ||
+      process.env.NEXT_PUBLIC_AI_URL ||
+      process.env.NEXT_PUBLIC_API_URL ||
+      "http://localhost:4100"
+  ).replace(/\/+$/, "");
 
   const [open, setOpen] = useState(false);
   const [showNudge, setShowNudge] = useState(true);
@@ -124,7 +136,7 @@ export default function GenieChatWidget({
     };
   }, [open]);
 
-  // Restore active order on mount (no token required)
+  // Restore active order on mount
   useEffect(() => {
     let cancelled = false;
     const headers =
@@ -133,14 +145,19 @@ export default function GenieChatWidget({
         : {};
 
     (async () => {
-      for (const base of [mcpAgentApi, coreApi]) {
+      const bases = Array.from(new Set([mcpAgentApi, coreApi].filter(Boolean)));
+      for (const base of bases) {
         try {
-          const res = await fetch(`${base}/api/orders/active`, { headers });
+          const res = await fetch(`${base}/api/orders/active`, {
+            headers,
+            credentials: "include",
+          });
           if (!res.ok) continue;
           const data = await res.json();
-          if (!cancelled && data?.order) {
-            setActiveOrderBanner(data.order);
-            onOrderPlacedRef.current?.(data.order);
+          const ord = data?.order;
+          if (!cancelled && ord && !isTerminalStatus(ord.status)) {
+            setActiveOrderBanner(ord);
+            onOrderPlacedRef.current?.(ord);
             break;
           }
         } catch {
@@ -148,6 +165,7 @@ export default function GenieChatWidget({
         }
       }
     })();
+
     return () => {
       cancelled = true;
     };
@@ -156,9 +174,7 @@ export default function GenieChatWidget({
   // Live order banner via SSE stream + polling fallback
   useEffect(() => {
     const orderKey = activeOrderBanner?._id || activeOrderBanner?.orderId;
-    if (!orderKey) return;
-    const status = String(activeOrderBanner.status || "").toUpperCase();
-    if (status === "DELIVERED" || status === "CANCELLED") return;
+    if (!orderKey || isTerminalStatus(activeOrderBanner?.status)) return;
 
     let cancelled = false;
     let es = null;
@@ -169,12 +185,20 @@ export default function GenieChatWidget({
 
     const syncActive = async () => {
       try {
-        const res = await fetch(`${mcpAgentApi}/api/orders/active`, { headers });
+        const res = await fetch(`${mcpAgentApi}/api/orders/active`, {
+          headers,
+          credentials: "include",
+        });
         if (!res.ok) return;
         const data = await res.json();
-        if (!cancelled && data?.order) {
-          setActiveOrderBanner((prev) => ({ ...prev, ...data.order }));
-          onOrderPlacedRef.current?.(data.order);
+        const ord = data?.order;
+        if (!cancelled && ord) {
+          if (isTerminalStatus(ord.status)) {
+            setActiveOrderBanner(null);
+            return;
+          }
+          setActiveOrderBanner((prev) => ({ ...prev, ...ord }));
+          onOrderPlacedRef.current?.(ord);
         }
       } catch {
         // Ignore transient network errors
@@ -191,9 +215,14 @@ export default function GenieChatWidget({
       es.onmessage = (evt) => {
         try {
           const parsed = JSON.parse(evt.data || "{}");
-          if (!cancelled && parsed?.order) {
-            setActiveOrderBanner((prev) => ({ ...prev, ...parsed.order }));
-            onOrderPlacedRef.current?.(parsed.order);
+          const ord = parsed?.order;
+          if (!cancelled && ord) {
+            if (isTerminalStatus(ord.status)) {
+              setActiveOrderBanner(null);
+              return;
+            }
+            setActiveOrderBanner((prev) => ({ ...prev, ...ord }));
+            onOrderPlacedRef.current?.(ord);
           }
         } catch {
           // Ignore malformed SSE chunk
@@ -294,6 +323,7 @@ export default function GenieChatWidget({
 
     const res = await fetch(`${mcpAgentApi}/api/agent/select-and-preview`, {
       method: "POST",
+      credentials: "include",
       headers: buildAuthHeaders(token),
       body: JSON.stringify({
         selectedItems: items.map((i) => ({
@@ -310,7 +340,7 @@ export default function GenieChatWidget({
         paymentMethod: "COD",
       }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Preview failed");
 
     const preview = data.preview || {};
@@ -380,6 +410,7 @@ export default function GenieChatWidget({
 
       const res = await fetch(`${mcpAgentApi}/api/agent/confirm`, {
         method: "POST",
+        credentials: "include",
         headers: buildAuthHeaders(token),
         body: JSON.stringify({
           confirmationId: draft.confirmationId,
@@ -389,7 +420,7 @@ export default function GenieChatWidget({
           source: "gemini",
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Order failed");
 
       const rawOrder = data?.order || {};
@@ -456,6 +487,7 @@ export default function GenieChatWidget({
 
       const res = await fetch(`${mcpAgentApi}/api/agent/recommend`, {
         method: "POST",
+        credentials: "include",
         headers: buildAuthHeaders(token),
         body: JSON.stringify({ message: clean, liveLocation: loc }),
         signal: controller.signal,
@@ -466,7 +498,11 @@ export default function GenieChatWidget({
       const provider = data?.intent?.provider || "gemini";
       setAgentMode(`${provider} + MCP`);
 
-      const rawList = Array.isArray(data.dishes) ? data.dishes : [];
+      const rawList = Array.isArray(data.dishes)
+        ? data.dishes
+        : Array.isArray(data.recommendations)
+        ? data.recommendations
+        : [];
       const recs = rawList.map((d, idx) => ({
         id: d.dishId || d.externalId || d.id || String(idx),
         dishId: d.dishId,
@@ -496,8 +532,8 @@ export default function GenieChatWidget({
     } catch (err) {
       const msg =
         err?.name === "AbortError"
-          ? "Request timed out. Check if server1.js is running."
-          : err?.message || "MCP agent server unreachable.";
+          ? `Request timed out. Check if ${mcpAgentApi} is awake.`
+          : err?.message || `MCP agent server unreachable (${mcpAgentApi}).`;
       setMessages([...nextMessages, { role: "assistant", text: msg }]);
     } finally {
       clearTimeout(timer);
@@ -563,7 +599,7 @@ export default function GenieChatWidget({
             <div className="border-b border-emerald-200 bg-emerald-600 px-3.5 py-2 text-xs text-white">
               <div className="flex items-center justify-between font-bold">
                 <span>🚴 {formatStageLabel(activeOrderBanner.status)}</span>
-                <span>~{activeOrderBanner.etaMinutes} min</span>
+                <span>~{activeOrderBanner.etaMinutes || 28} min</span>
               </div>
               <div className="mt-1.5 flex items-center gap-1">
                 {ORDER_STAGES.map((stage, idx) => (
@@ -577,7 +613,8 @@ export default function GenieChatWidget({
                 ))}
               </div>
               <p className="mt-1 truncate text-[11px] text-emerald-100">
-                #{activeOrderBanner.orderId} · {activeOrderBanner.address}
+                #{activeOrderBanner.orderId || activeOrderBanner._id || "LIVE"} ·{" "}
+                {activeOrderBanner.address || "Saved Delivery Address"}
               </p>
             </div>
           )}
