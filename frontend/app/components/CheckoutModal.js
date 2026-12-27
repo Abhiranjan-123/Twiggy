@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+const STORAGE_KEY = "twiggy_active_order";
+
 function computeCartTotal(items = []) {
   return items.reduce(
-    (sum, item) => sum + Number(item?.price || 0) * Number(item?.qty || 1),
+    (sum, item) => sum + Number(item?.price || 0) * Math.max(1, Number(item?.qty || 1)),
     0
   );
 }
@@ -165,8 +167,8 @@ export default function CheckoutModal({
       const placedAt = Date.now();
       const order = {
         ...rawOrder,
-        id: rawOrder?.id || rawOrder?._id || `ORD-${Date.now()}`,
-        orderId: rawOrder?.orderId || rawOrder?.id || `ORD-${Date.now()}`,
+        id: rawOrder?.id || rawOrder?._id || `ORD-${placedAt}`,
+        orderId: rawOrder?.orderId || rawOrder?.id || `ORD-${placedAt}`,
         restaurantName: rawOrder?.restaurantName || restaurantName,
         address: rawOrder?.address || fullAddress,
         location: rawOrder?.location || cleanCity,
@@ -174,10 +176,15 @@ export default function CheckoutModal({
         deliveryDetails,
         paymentMethod,
         total: Number(rawOrder?.total ?? computedTotal),
+        status: rawOrder?.status || "PLACED",
         etaMinutes,
         placedAt,
         expiresAt: rawOrder?.expiresAt || placedAt + etaMinutes * 60 * 1000,
       };
+
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(order));
+      } catch {}
 
       setConfirmedOrder(order);
       onOrderPlaced?.(order);
@@ -196,53 +203,131 @@ export default function CheckoutModal({
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) resetAndClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 50,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "rgba(0,0,0,0.65)",
+        padding: 16,
+      }}
     >
-      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-950 shadow-2xl">
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          maxWidth: 520,
+          maxHeight: "90vh",
+          overflowY: "auto",
+          borderRadius: 22,
+          border: "1px solid #e2e8f0",
+          background: "#ffffff",
+          color: "#0f172a",
+          padding: 24,
+          boxShadow: "0 28px 70px rgba(0,0,0,0.38)",
+        }}
+      >
         <button
           type="button"
           onClick={resetAndClose}
           aria-label="Close checkout"
-          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-sm font-black text-slate-900 hover:bg-slate-200"
+          style={{
+            position: "absolute",
+            right: 16,
+            top: 16,
+            width: 36,
+            height: 36,
+            borderRadius: 999,
+            border: "none",
+            background: "#f1f5f9",
+            color: "#0f172a",
+            fontWeight: 900,
+            cursor: "pointer",
+          }}
         >
           ✕
         </button>
 
         {confirmedOrder ? (
-          <div className="space-y-4 rounded-2xl bg-emerald-600 p-6 text-center text-white">
-            <div className="twiggy-confirm-circle mx-auto flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-emerald-700 text-3xl font-black text-white">
+          <div
+            style={{
+              borderRadius: 18,
+              background: "#059669",
+              color: "#ffffff",
+              padding: 24,
+              textAlign: "center",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                width: 72,
+                height: 72,
+                margin: "0 auto",
+                borderRadius: 999,
+                border: "4px solid #ffffff",
+                background: "#047857",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 32,
+                fontWeight: 900,
+              }}
+            >
               ✓
             </div>
-            <h2 className="text-2xl font-black">Order Confirmed</h2>
-            <p className="text-sm font-semibold text-emerald-50">
+            <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900 }}>Order Confirmed</h2>
+            <p style={{ margin: 0, fontSize: 13, color: "#ecfdf5", fontWeight: 600 }}>
               {confirmedOrder.paymentMethod || "COD"} · Delivering to{" "}
               <strong>{confirmedOrder.address}</strong> for{" "}
               <strong>{confirmedOrder.receiverName || receiverName}</strong>.
             </p>
-            <p className="rounded-xl bg-white/15 py-2 text-xs font-extrabold text-white">
+            <div
+              style={{
+                borderRadius: 12,
+                background: "rgba(255,255,255,0.16)",
+                padding: "8px 12px",
+                fontSize: 12,
+                fontWeight: 800,
+              }}
+            >
               Estimated arrival: {confirmedOrder.etaMinutes || 28} mins ·{" "}
               {confirmedOrder.status || "CONFIRMED"}
-            </p>
+            </div>
             <button
               type="button"
               onClick={resetAndClose}
-              className="w-full rounded-xl bg-slate-950 py-2.5 text-sm font-bold text-white hover:bg-slate-900"
+              style={{
+                width: "100%",
+                border: "none",
+                borderRadius: 12,
+                background: "#0f172a",
+                color: "#ffffff",
+                padding: "11px 16px",
+                fontSize: 13,
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
             >
               Track Live Order
             </button>
           </div>
         ) : (
-          <form onSubmit={handleConfirm} className="space-y-3.5">
+          <form onSubmit={handleConfirm} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
             <div>
-              <h2 className="text-xl font-black text-slate-950">Delivery Details</h2>
-              <p className="text-xs font-semibold text-slate-600">
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900 }}>Delivery Details</h2>
+              <p style={{ margin: "3px 0 0", fontSize: 12, color: "#475569", fontWeight: 600 }}>
                 Receiver info, complete address &amp; Cash on Delivery
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                   Receiver&apos;s Name
                 </label>
                 <input
@@ -251,11 +336,21 @@ export default function CheckoutModal({
                   value={receiverName}
                   onChange={(e) => setReceiverName(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                  style={{
+                    width: "100%",
+                    borderRadius: 12,
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                   Receiver Phone Number
                 </label>
                 <input
@@ -264,14 +359,24 @@ export default function CheckoutModal({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                  style={{
+                    width: "100%",
+                    borderRadius: 12,
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                   House Name
                 </label>
                 <input
@@ -280,11 +385,20 @@ export default function CheckoutModal({
                   value={houseName}
                   onChange={(e) => setHouseName(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                  style={{
+                    width: "100%",
+                    borderRadius: 12,
+                    border: "1px solid #cbd5e1",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                   Flat Number
                 </label>
                 <input
@@ -293,14 +407,23 @@ export default function CheckoutModal({
                   value={flatNumber}
                   onChange={(e) => setFlatNumber(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                  style={{
+                    width: "100%",
+                    borderRadius: 12,
+                    border: "1px solid #cbd5e1",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                   Street Name
                 </label>
                 <input
@@ -309,11 +432,20 @@ export default function CheckoutModal({
                   value={streetName}
                   onChange={(e) => setStreetName(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                  style={{
+                    width: "100%",
+                    borderRadius: 12,
+                    border: "1px solid #cbd5e1",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                   Pin Code
                 </label>
                 <input
@@ -323,13 +455,22 @@ export default function CheckoutModal({
                   value={pinCode}
                   onChange={(e) => setPinCode(e.target.value.replace(/\D/g, ""))}
                   required
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                  style={{
+                    width: "100%",
+                    borderRadius: 12,
+                    border: "1px solid #cbd5e1",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    outline: "none",
+                    boxSizing: "border-box",
+                  }}
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+              <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
                 City / Location
               </label>
               <input
@@ -338,27 +479,64 @@ export default function CheckoutModal({
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-950 outline-none focus:border-emerald-600"
+                style={{
+                  width: "100%",
+                  borderRadius: 12,
+                  border: "1px solid #cbd5e1",
+                  background: "#f8fafc",
+                  padding: "10px 12px",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  outline: "none",
+                  boxSizing: "border-box",
+                }}
               />
             </div>
 
             <button
               type="button"
               onClick={() => setPaymentMethod("COD")}
-              className={`flex w-full items-center justify-between rounded-xl border px-4 py-2.5 text-sm font-bold ${
-                paymentMethod === "COD"
-                  ? "border-emerald-600 bg-emerald-50 text-emerald-900"
-                  : "border-slate-300 bg-white text-slate-800"
-              }`}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                width: "100%",
+                borderRadius: 12,
+                border: "1px solid #059669",
+                background: "#ecfdf5",
+                color: "#065f46",
+                padding: "10px 14px",
+                fontSize: 13,
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
             >
               <span>Cash on Delivery (COD)</span>
-              <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs text-white">
+              <span
+                style={{
+                  borderRadius: 999,
+                  background: "#059669",
+                  color: "#ffffff",
+                  padding: "2px 10px",
+                  fontSize: 11,
+                }}
+              >
                 Selected
               </span>
             </button>
 
             {error && (
-              <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+              <p
+                style={{
+                  margin: 0,
+                  borderRadius: 10,
+                  background: "#fef2f2",
+                  color: "#b91c1c",
+                  padding: "8px 12px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
                 {error}
               </p>
             )}
@@ -366,7 +544,18 @@ export default function CheckoutModal({
             <button
               type="submit"
               disabled={submitting || items.length === 0}
-              className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
+              style={{
+                width: "100%",
+                border: "none",
+                borderRadius: 12,
+                background: "#059669",
+                color: "#ffffff",
+                padding: "12px 16px",
+                fontSize: 14,
+                fontWeight: 900,
+                cursor: submitting || items.length === 0 ? "not-allowed" : "pointer",
+                opacity: submitting || items.length === 0 ? 0.5 : 1,
+              }}
             >
               {submitting ? "Confirming..." : `Confirm Order (₹${computedTotal})`}
             </button>
