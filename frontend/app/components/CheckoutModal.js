@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+function computeCartTotal(items = []) {
+  return items.reduce(
+    (sum, item) => sum + Number(item?.price || 0) * Number(item?.qty || 1),
+    0
+  );
+}
 
 export default function CheckoutModal({
   open,
@@ -28,14 +35,38 @@ export default function CheckoutModal({
 
   useEffect(() => {
     if (!open) return;
+    setError("");
     setLocation(defaultAddress || user?.city || user?.location || "Patna, IN");
     setReceiverName((prev) => prev || user?.name || "");
     setPhone((prev) => prev || user?.phone || "");
   }, [open, defaultAddress, user]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !submitting) {
+        setConfirmedOrder(null);
+        setError("");
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, submitting, onClose]);
+
+  const items = useMemo(
+    () => (Array.isArray(cart) ? cart : cart?.items || []),
+    [cart]
+  );
+
+  const computedTotal = useMemo(() => {
+    const propTotal = Number(total);
+    if (Number.isFinite(propTotal) && propTotal > 0) return propTotal;
+    return computeCartTotal(items);
+  }, [total, items]);
+
   if (!open) return null;
 
-  const items = Array.isArray(cart) ? cart : cart?.items || [];
   const restaurantId =
     cart?.restaurantId || items[0]?.restaurantId || items[0]?.restaurantExternalId || "";
   const restaurantName = cart?.restaurantName || items[0]?.restaurantName || "";
@@ -50,52 +81,57 @@ export default function CheckoutModal({
     e.preventDefault();
     setError("");
 
-    if (!receiverName.trim()) {
+    const cleanName = receiverName.trim();
+    const cleanPhone = phone.replace(/\D/g, "").slice(0, 10);
+    const cleanHouse = houseName.trim();
+    const cleanFlat = flatNumber.trim();
+    const cleanStreet = streetName.trim();
+    const cleanPin = pinCode.replace(/\D/g, "").slice(0, 6);
+    const cleanCity = (location || "Patna, IN").trim();
+
+    if (!cleanName) {
       setError("Please enter Receiver's Name.");
       return;
     }
-    if (!/^\d{10}$/.test(phone.replace(/\D/g, ""))) {
+    if (!/^\d{10}$/.test(cleanPhone)) {
       setError("Please enter a valid 10-digit Receiver Phone Number.");
       return;
     }
-    if (!houseName.trim() || !flatNumber.trim() || !streetName.trim() || !pinCode.trim()) {
-      setError("Please fill House Name, Flat Number, Street Name, and Pin Code.");
+    if (!cleanHouse || !cleanFlat || !cleanStreet || !/^\d{6}$/.test(cleanPin)) {
+      setError("Please fill House Name, Flat Number, Street Name, and 6-digit Pin Code.");
       return;
     }
 
     setSubmitting(true);
 
-    const baseUrl = (api || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(
-      /\/+$/,
-      ""
-    );
+    const baseUrl = String(
+      api || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"
+    ).replace(/\/+$/, "");
     const authToken =
       token || (typeof window !== "undefined" ? localStorage.getItem("twiggy_token") : "");
 
-    const cleanPhone = phone.replace(/\D/g, "").slice(0, 10);
-    const cleanPin = pinCode.trim();
-    const fullAddress = `Flat ${flatNumber.trim()}, ${houseName.trim()}, ${streetName.trim()}, ${location.trim()} - ${cleanPin}`;
+    const fullAddress = `Flat ${cleanFlat}, ${cleanHouse}, ${cleanStreet}, ${cleanCity} - ${cleanPin}`;
 
     const deliveryDetails = {
-      receiverName: receiverName.trim(),
+      receiverName: cleanName,
       receiverPhone: cleanPhone,
-      houseName: houseName.trim(),
-      flatNumber: flatNumber.trim(),
-      streetName: streetName.trim(),
+      houseName: cleanHouse,
+      flatNumber: cleanFlat,
+      streetName: cleanStreet,
       pinCode: cleanPin,
-      location: location.trim(),
+      location: cleanCity,
       fullAddress,
     };
 
     const payload = {
       address: fullAddress,
-      location: location.trim(),
-      houseName: houseName.trim(),
-      houseNumber: flatNumber.trim(),
-      flatNumber: flatNumber.trim(),
-      streetName: streetName.trim(),
+      location: cleanCity,
+      houseName: cleanHouse,
+      houseNumber: cleanFlat,
+      flatNumber: cleanFlat,
+      streetName: cleanStreet,
       pinCode: cleanPin,
-      receiverName: receiverName.trim(),
+      receiverName: cleanName,
       phone: cleanPhone,
       deliveryDetails,
       paymentMethod,
@@ -103,13 +139,14 @@ export default function CheckoutModal({
       restaurantName,
       items,
       cart: items,
-      total: Number(total || 0),
+      total: computedTotal,
       source: "web",
     };
 
     try {
       const res = await fetch(`${baseUrl}/api/orders`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -130,11 +167,13 @@ export default function CheckoutModal({
         ...rawOrder,
         id: rawOrder?.id || rawOrder?._id || `ORD-${Date.now()}`,
         orderId: rawOrder?.orderId || rawOrder?.id || `ORD-${Date.now()}`,
+        restaurantName: rawOrder?.restaurantName || restaurantName,
         address: rawOrder?.address || fullAddress,
-        location: rawOrder?.location || location.trim(),
-        receiverName: rawOrder?.receiverName || receiverName.trim(),
+        location: rawOrder?.location || cleanCity,
+        receiverName: rawOrder?.receiverName || cleanName,
         deliveryDetails,
         paymentMethod,
+        total: Number(rawOrder?.total ?? computedTotal),
         etaMinutes,
         placedAt,
         expiresAt: rawOrder?.expiresAt || placedAt + etaMinutes * 60 * 1000,
@@ -153,7 +192,12 @@ export default function CheckoutModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) resetAndClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-950 shadow-2xl">
         <button
           type="button"
@@ -173,7 +217,7 @@ export default function CheckoutModal({
             <p className="text-sm font-semibold text-emerald-50">
               {confirmedOrder.paymentMethod || "COD"} · Delivering to{" "}
               <strong>{confirmedOrder.address}</strong> for{" "}
-              <strong>{receiverName}</strong>.
+              <strong>{confirmedOrder.receiverName || receiverName}</strong>.
             </p>
             <p className="rounded-xl bg-white/15 py-2 text-xs font-extrabold text-white">
               Estimated arrival: {confirmedOrder.etaMinutes || 28} mins ·{" "}
@@ -192,7 +236,7 @@ export default function CheckoutModal({
             <div>
               <h2 className="text-xl font-black text-slate-950">Delivery Details</h2>
               <p className="text-xs font-semibold text-slate-600">
-                Receiver info, complete address & Cash on Delivery
+                Receiver info, complete address &amp; Cash on Delivery
               </p>
             </div>
 
@@ -324,7 +368,7 @@ export default function CheckoutModal({
               disabled={submitting || items.length === 0}
               className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              {submitting ? "Confirming..." : `Confirm Order (₹${total})`}
+              {submitting ? "Confirming..." : `Confirm Order (₹${computedTotal})`}
             </button>
           </form>
         )}
