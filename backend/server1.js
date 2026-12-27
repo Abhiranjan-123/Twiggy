@@ -1,4 +1,4 @@
-﻿import path from "path";
+import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import crypto from "crypto";
@@ -33,16 +33,43 @@ const GEMINI_BASE_URL = cleanEnv(
   process.env.GEMINI_BASE_URL,
   "https://generativelanguage.googleapis.com/v1beta"
 );
+const FRONTEND_URL = cleanEnv(process.env.FRONTEND_URL, "https://twiggy-urxm.onrender.com");
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://twiggy-urxm.onrender.com",
+  "http://localhost:3000",
+  "http://localhost:3005",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3005",
+];
+
+const envOrigins = cleanEnv(process.env.ALLOWED_ORIGINS)
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
+  ...DEFAULT_ALLOWED_ORIGINS,
+  FRONTEND_URL,
+  ...envOrigins,
+]);
 
 const app = express();
-app.use(
-  cors({
-    origin: true,
-    credentials: true,
-    methods: ["GET", "POST", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-MCP-API-Key", "mcp-session-id"],
-  })
-);
+
+const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-MCP-API-Key", "mcp-session-id"],
+};
+
+app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
 app.use(express.json({ limit: "3mb" }));
 
 // Shared MongoDB Models
@@ -141,7 +168,7 @@ async function getOrCreateAgentUser() {
 
 async function analyzePromptWithGemini(prompt) {
   const cleanPrompt = sanitizeUntrustedText(prompt, 500);
-  const priceMatch = cleanPrompt.match(/(?:under|below|within|budget|max|â‚¹|rs\.?)\s*(\d{2,5})/i);
+  const priceMatch = cleanPrompt.match(/(?:under|below|within|budget|max|₹|rs\.?)\s*(\d{2,5})/i);
   const fallbackMaxPrice = priceMatch ? Number(priceMatch[1]) : 500;
   const lower = cleanPrompt.toLowerCase();
   const fallbackDiet = /\bnon[\s-]?veg\b|\bnonveg\b|\bchicken\b|\bmutton\b|\bfish\b/.test(lower)
@@ -161,7 +188,7 @@ async function analyzePromptWithGemini(prompt) {
       maxPrice: fallbackMaxPrice,
       exclude: fallbackExclude,
       query: "",
-      summary: `${fallbackDiet} dishes under â‚¹${fallbackMaxPrice}`,
+      summary: `${fallbackDiet} dishes under ₹${fallbackMaxPrice}`,
       provider: "heuristic-no-key",
     };
   }
@@ -211,7 +238,7 @@ Rules:
       query: sanitizeUntrustedText(parsed.query || "", 80),
       summary:
         sanitizeUntrustedText(parsed.summary || "", 140) ||
-        `${fallbackDiet} dishes under â‚¹${fallbackMaxPrice}`,
+        `${fallbackDiet} dishes under ₹${fallbackMaxPrice}`,
       provider: `gemini:${GEMINI_MODEL}`,
     };
   } catch {
@@ -220,7 +247,7 @@ Rules:
       maxPrice: fallbackMaxPrice,
       exclude: fallbackExclude,
       query: "",
-      summary: `${fallbackDiet} dishes under â‚¹${fallbackMaxPrice}`,
+      summary: `${fallbackDiet} dishes under ₹${fallbackMaxPrice}`,
       provider: "heuristic-fallback",
     };
   }
@@ -575,19 +602,20 @@ app.post("/api/agent/cancel", async (req, res) => {
   }
 });
 
+app.use((_req, res) => {
+  res.status(404).json({ error: "Not found" });
+});
+
+app.use((err, _req, res, _next) => {
+  console.error("Unhandled Express error:", err);
+  const isCors = String(err?.message || "").startsWith("Origin not allowed by CORS");
+  res.status(isCors ? 403 : 500).json({ error: err?.message || "Internal server error" });
+});
+
 async function start() {
   await connectDB();
   startOrderSimulator(Order);
-<<<<<<< Updated upstream
   app.listen(PORT, "0.0.0.0", () => {
-=======
-  const PORT = Number(process.env.PORT || process.env.MCP_SERVER_PORT || 4100);
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Listening on :${PORT}`);
-});=> {
-  console.log(`Listening on :${PORT}`);
-});=> {
->>>>>>> Stashed changes
     console.log(`Simple Gemini + MCP server1 running on :${PORT} (no auth token required)`);
   });
 }
