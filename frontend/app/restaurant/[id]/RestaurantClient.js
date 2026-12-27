@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import LiveTrackingBanner from "../../components/livebanner";
+import LiveTrackingBanner from "../../components/LiveTrackingBanner";
 import LocationDrawer from "../../components/LocationDrawer";
+
 
 
 const CART_KEY = "twiggy_cart";
