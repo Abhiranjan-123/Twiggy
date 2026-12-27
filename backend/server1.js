@@ -25,7 +25,8 @@ mongoose.set("strictQuery", true);
 const cleanEnv = (v, fallback = "") =>
   String(v ?? fallback).trim().replace(/^["']|["']$/g, "");
 
-const PORT = Number(cleanEnv(process.env.MCP_SERVER_PORT, "4100")) || 4100;
+const PORT =
+  Number(cleanEnv(process.env.PORT || process.env.MCP_SERVER_PORT, "4100")) || 4100;
 const GEMINI_API_KEY = cleanEnv(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
 const GEMINI_MODEL = cleanEnv(process.env.GEMINI_MODEL, "gemini-2.5-flash");
 const GEMINI_BASE_URL = cleanEnv(
@@ -577,7 +578,7 @@ app.post("/api/agent/cancel", async (req, res) => {
 async function start() {
   await connectDB();
   startOrderSimulator(Order);
-  app.listen(PORT, () => {
+  app.listen(PORT, "0.0.0.0", () => {
     console.log(`Simple Gemini + MCP server1 running on :${PORT} (no auth token required)`);
   });
 }
