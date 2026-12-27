@@ -4,6 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 const STORAGE_KEY = "twiggy_active_order";
 
+function isTerminalStatus(status) {
+  const s = String(status || "").toUpperCase();
+  return s === "DELIVERED" || s === "CANCELLED";
+}
+
 function normalizeOrderWithExpiry(rawOrder) {
   if (!rawOrder || typeof rawOrder !== "object") return null;
   const order = rawOrder.order || rawOrder;
@@ -30,19 +35,27 @@ export default function LiveTrackingBanner({ api, order, onUpdate, onDismiss }) 
   const [remainingMs, setRemainingMs] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef(null);
+  const hydratedRef = useRef(false);
+  const onUpdateRef = useRef(onUpdate);
+  const onDismissRef = useRef(onDismiss);
+
+  useEffect(() => {
+    onUpdateRef.current = onUpdate;
+    onDismissRef.current = onDismiss;
+  }, [onUpdate, onDismiss]);
 
   // Sync incoming order prop & persist with expiry timestamp
   useEffect(() => {
     const normalized = normalizeOrderWithExpiry(order);
     if (!normalized) return;
 
-    const statusUpper = String(normalized.status || "").toUpperCase();
-    if (statusUpper === "DELIVERED" || normalized.expiresAt <= Date.now()) {
+    if (isTerminalStatus(normalized.status) || normalized.expiresAt <= Date.now()) {
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch {}
       setResolvedOrder(null);
-      onDismiss?.();
+      setRemainingMs(0);
+      onDismissRef.current?.();
       return;
     }
 
@@ -50,88 +63,91 @@ export default function LiveTrackingBanner({ api, order, onUpdate, onDismiss }) 
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
     } catch {}
-  }, [order, onDismiss]);
+  }, [order]);
 
-  // Hydrate from localStorage on route change / refresh
+  // Hydrate once from localStorage on route change / refresh
   useEffect(() => {
+    if (hydratedRef.current) return;
+    hydratedRef.current = true;
     if (resolvedOrder) return;
+
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
       const normalized = normalizeOrderWithExpiry(saved);
       if (!normalized) return;
 
-      const statusUpper = String(normalized.status || "").toUpperCase();
-      if (statusUpper === "DELIVERED" || normalized.expiresAt <= Date.now()) {
+      if (isTerminalStatus(normalized.status) || normalized.expiresAt <= Date.now()) {
         localStorage.removeItem(STORAGE_KEY);
         return;
       }
 
       setResolvedOrder(normalized);
-      onUpdate?.(normalized);
+      onUpdateRef.current?.(normalized);
     } catch {}
-  }, [resolvedOrder, onUpdate]);
+  }, [resolvedOrder]);
 
-  // Live countdown ticker (only hides when timer reaches 0 or DELIVERED)
+  // Live countdown ticker
   useEffect(() => {
     if (!resolvedOrder?.expiresAt) return;
 
     const tick = () => {
-      const statusUpper = String(resolvedOrder.status || "").toUpperCase();
       const left = resolvedOrder.expiresAt - Date.now();
-
-      if (statusUpper === "DELIVERED" || left <= 0) {
+      if (isTerminalStatus(resolvedOrder.status) || left <= 0) {
         setRemainingMs(0);
         setResolvedOrder(null);
         setOffset({ x: 0, y: 0 });
         try {
           localStorage.removeItem(STORAGE_KEY);
         } catch {}
-        onDismiss?.();
+        onDismissRef.current?.();
         return;
       }
-
       setRemainingMs(left);
     };
 
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [resolvedOrder, onDismiss]);
+  }, [resolvedOrder?.expiresAt, resolvedOrder?.status]);
 
-  // Optional backend polling (preserves expiresAt so banner doesn't vanish early)
+  // Backend polling (preserves expiresAt so banner doesn't vanish early)
   useEffect(() => {
-    const id = resolvedOrder?._id || resolvedOrder?.id;
-    if (!id || !api) return;
+    const id = resolvedOrder?._id || resolvedOrder?.id || resolvedOrder?.orderId;
+    const baseApi = String(api || "").replace(/\/+$/, "");
+    if (!id || !baseApi) return;
 
     const timer = setInterval(() => {
-      fetch(`${api}/api/orders/${encodeURIComponent(id)}`)
+      fetch(`${baseApi}/api/orders/${encodeURIComponent(id)}`, {
+        credentials: "include",
+      })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           const nextRaw = data?.order || data;
-          if (!nextRaw || (!nextRaw._id && !nextRaw.id)) return;
+          if (!nextRaw || (!nextRaw._id && !nextRaw.id && !nextRaw.orderId)) return;
 
-          const statusUpper = String(nextRaw.status || "").toUpperCase();
-          if (statusUpper === "DELIVERED") {
+          if (isTerminalStatus(nextRaw.status)) {
             setResolvedOrder(null);
+            setRemainingMs(0);
             try {
               localStorage.removeItem(STORAGE_KEY);
             } catch {}
-            onDismiss?.();
+            onDismissRef.current?.();
             return;
           }
 
           setResolvedOrder((prev) => {
+            if (!prev) return prev;
             const merged = normalizeOrderWithExpiry({
               ...prev,
               ...nextRaw,
-              placedAt: prev?.placedAt || nextRaw.placedAt,
-              expiresAt: prev?.expiresAt || nextRaw.expiresAt,
+              placedAt: prev.placedAt || nextRaw.placedAt,
+              expiresAt: prev.expiresAt || nextRaw.expiresAt,
             });
             if (merged) {
               try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
               } catch {}
-              onUpdate?.(merged);
+              onUpdateRef.current?.(merged);
             }
             return merged;
           });
@@ -140,7 +156,7 @@ export default function LiveTrackingBanner({ api, order, onUpdate, onDismiss }) 
     }, 5000);
 
     return () => clearInterval(timer);
-  }, [api, resolvedOrder?._id, resolvedOrder?.id, onUpdate, onDismiss]);
+  }, [api, resolvedOrder?._id, resolvedOrder?.id, resolvedOrder?.orderId]);
 
   const formattedTimer = useMemo(() => {
     const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
@@ -170,6 +186,16 @@ export default function LiveTrackingBanner({ api, order, onUpdate, onDismiss }) 
 
   function handlePointerUp() {
     dragRef.current = null;
+  }
+
+  function handleHideBanner() {
+    setResolvedOrder(null);
+    setRemainingMs(0);
+    setOffset({ x: 0, y: 0 });
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {}
+    onDismissRef.current?.();
   }
 
   const orderCode =
@@ -203,6 +229,14 @@ export default function LiveTrackingBanner({ api, order, onUpdate, onDismiss }) 
           <span className="rounded-lg bg-emerald-950/50 px-3 py-1 font-mono text-xs font-black text-lime-200">
             #{orderCode} · {formattedTimer} left
           </span>
+          <button
+            type="button"
+            onClick={handleHideBanner}
+            aria-label="Dismiss live order banner"
+            className="rounded-lg bg-emerald-800/80 px-2.5 py-1 text-xs font-black text-white hover:bg-emerald-900"
+          >
+            ✕
+          </button>
         </div>
       </div>
     </div>
