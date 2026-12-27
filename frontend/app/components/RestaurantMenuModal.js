@@ -86,8 +86,8 @@ export default function RestaurantMenuModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Cart & drawer state inside modal
-  const [view, setView] = useState("menu"); // "menu" | "cart"
+  // Step flow: menu -> cart -> live banner
+  const [step, setStep] = useState("menu"); // "menu" | "cart"
   const [cartMap, setCartMap] = useState({});
   const [address, setAddress] = useState(defaultAddress);
   const [placing, setPlacing] = useState(false);
@@ -106,7 +106,7 @@ export default function RestaurantMenuModal({
     setDishes([]);
     setQuery("");
     setDietFilter("all");
-    setView("menu");
+    setStep("menu");
     setOrderError("");
     setError("");
     setLoading(true);
@@ -141,7 +141,6 @@ export default function RestaurantMenuModal({
     };
   }, [restaurant, baseApi]);
 
-  // Restore live order if still active
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -208,9 +207,7 @@ export default function RestaurantMenuModal({
 
     setCartMap((prev) => {
       const curr = prev[key];
-      if (curr) {
-        return { ...prev, [key]: { ...curr, qty: curr.qty + 1 } };
-      }
+      if (curr) return { ...prev, [key]: { ...curr, qty: curr.qty + 1 } };
       return {
         ...prev,
         [key]: {
@@ -301,7 +298,7 @@ export default function RestaurantMenuModal({
       } catch {}
 
       setCartMap({});
-      setView("menu");
+      setStep("menu");
       onOrderPlaced?.(order);
     } catch (err) {
       setOrderError(err?.message || "Could not place order.");
@@ -346,7 +343,7 @@ export default function RestaurantMenuModal({
           boxShadow: "0 28px 70px rgba(0,0,0,0.4)",
         }}
       >
-        {/* Live Order Banner */}
+        {/* Step 3: Live Order Banner */}
         {liveOrder && (
           <div
             style={{
@@ -392,28 +389,30 @@ export default function RestaurantMenuModal({
             <div>
               <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900 }}>{restaurant.name}</h2>
               <p style={{ margin: "2px 0 0", fontSize: 12, color: "#475569", fontWeight: 600 }}>
-                ★ {restaurant.rating ?? "4.3"} · {restaurant.etaMinutes ?? 30} min ·{" "}
-                {filtered.length} dishes
+                ★ {restaurant.rating ?? "4.3"} · {restaurant.etaMinutes ?? 30} min · {filtered.length}{" "}
+                dishes
               </p>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setView(view === "cart" ? "menu" : "cart")}
-                style={{
-                  background: view === "cart" ? "#0f172a" : "#fff7ed",
-                  color: view === "cart" ? "#ffffff" : "#c2410c",
-                  border: "1px solid #fdba74",
-                  borderRadius: 12,
-                  padding: "8px 14px",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  cursor: "pointer",
-                }}
-              >
-                {view === "cart" ? "← Menu" : `View Cart (${cartCount}) · ₹${cartTotal}`}
-              </button>
+              {step === "cart" && (
+                <button
+                  type="button"
+                  onClick={() => setStep("menu")}
+                  style={{
+                    background: "#f1f5f9",
+                    color: "#0f172a",
+                    border: "none",
+                    borderRadius: 12,
+                    padding: "8px 14px",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  ← Menu
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -434,16 +433,8 @@ export default function RestaurantMenuModal({
             </div>
           </div>
 
-          {view === "menu" && (
-            <div
-              style={{
-                marginTop: 12,
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 10,
-                alignItems: "center",
-              }}
-            >
+          {step === "menu" && (
+            <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
               <input
                 type="text"
                 value={query}
@@ -491,16 +482,14 @@ export default function RestaurantMenuModal({
 
         {/* Body */}
         <div style={{ flex: 1, overflow: "auto", padding: 20 }}>
-          {view === "cart" ? (
+          {step === "cart" ? (
             <div style={{ maxWidth: 680, margin: "0 auto" }}>
               <h3 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 900 }}>
                 Cart — {restaurant.name}
               </h3>
 
               {cartItems.length === 0 ? (
-                <p style={{ fontSize: 14, color: "#64748b" }}>
-                  Cart khali hai. Menu se dishes Add karo.
-                </p>
+                <p style={{ fontSize: 14, color: "#64748b" }}>Cart khali hai.</p>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {cartItems.map((item) => (
@@ -823,8 +812,8 @@ export default function RestaurantMenuModal({
           )}
         </div>
 
-        {/* Sticky Bottom View Cart Bar */}
-        {cartCount > 0 && view === "menu" && (
+        {/* Step 2: View Cart Bar */}
+        {cartCount > 0 && step === "menu" && (
           <div
             style={{
               background: "#0f172a",
@@ -845,42 +834,22 @@ export default function RestaurantMenuModal({
                 From {restaurant.name} · COD available
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setView("cart")}
-                style={{
-                  background: "#ffffff",
-                  color: "#0f172a",
-                  border: "none",
-                  borderRadius: 12,
-                  padding: "9px 16px",
-                  fontSize: 13,
-                  fontWeight: 900,
-                  cursor: "pointer",
-                }}
-              >
-                View Cart
-              </button>
-              <button
-                type="button"
-                disabled={placing}
-                onClick={handlePlaceOrder}
-                style={{
-                  background: "#059669",
-                  color: "#ffffff",
-                  border: "none",
-                  borderRadius: 12,
-                  padding: "9px 16px",
-                  fontSize: 13,
-                  fontWeight: 900,
-                  cursor: "pointer",
-                  opacity: placing ? 0.65 : 1,
-                }}
-              >
-                {placing ? "Placing..." : "Place Order"}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setStep("cart")}
+              style={{
+                background: "#ea580c",
+                color: "#ffffff",
+                border: "none",
+                borderRadius: 12,
+                padding: "10px 18px",
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: "pointer",
+              }}
+            >
+              View Cart
+            </button>
           </div>
         )}
       </div>
