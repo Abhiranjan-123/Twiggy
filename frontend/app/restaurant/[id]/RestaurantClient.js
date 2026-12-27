@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "https://twiggy-api-qkyw.onrender.com";
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "https://twiggy-api-qkyw.onrender.com"
+).replace(/\/+$/, "");
 
 export default function RestaurantClient({ id }) {
   const [restaurant, setRestaurant] = useState(null);
@@ -19,19 +20,21 @@ export default function RestaurantClient({ id }) {
       setLoading(true);
       setError("");
       try {
-        const [resInfo, resDishes] = await Promise.all([
-          fetch(`${API_URL}/api/restaurants/${id}`, { cache: "no-store" }),
-          fetch(`${API_URL}/api/restaurants/${id}/dishes`, { cache: "no-store" }),
-        ]);
+        const resMenu = await fetch(
+          `${API_URL}/api/restaurants/${encodeURIComponent(id)}/menu`,
+          { cache: "no-store" }
+        );
 
-        if (!resInfo.ok) throw new Error("Restaurant fetch failed");
+        if (!resMenu.ok) {
+          const errBody = await resMenu.json().catch(() => ({}));
+          throw new Error(errBody?.error || `Menu fetch failed (${resMenu.status})`);
+        }
 
-        const infoData = await resInfo.json();
-        const dishesData = resDishes.ok ? await resDishes.json() : [];
-
+        const data = await resMenu.json();
         if (!active) return;
-        setRestaurant(infoData.restaurant || infoData);
-        setDishes(Array.isArray(dishesData) ? dishesData : dishesData.dishes || []);
+
+        setRestaurant(data.restaurant || null);
+        setDishes(Array.isArray(data.dishes) ? data.dishes : []);
       } catch (err) {
         if (active) setError(err.message || "Failed to load restaurant");
       } finally {
@@ -50,10 +53,10 @@ export default function RestaurantClient({ id }) {
 
   return (
     <div className="p-6">
-      <h1 className="text-2xl font-bold">{restaurant?.name}</h1>
+      <h1 className="text-2xl font-bold">{restaurant?.name || "Restaurant"}</h1>
       <div className="mt-4 space-y-2">
-        {dishes.map((dish) => (
-          <div key={dish._id || dish.id} className="border p-3 rounded">
+        {dishes.map((dish, idx) => (
+          <div key={dish._id || dish.id || idx} className="border p-3 rounded">
             {dish.name}
           </div>
         ))}
