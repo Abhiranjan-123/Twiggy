@@ -16,25 +16,48 @@ dotenv.config({ path: path.join(__dirname, ".env") });
 
 mongoose.set("strictQuery", true);
 
+const cleanEnv = (v, fallback = "") =>
+  String(v ?? fallback).trim().replace(/^["']|["']$/g, "");
+
+const PORT = Number(cleanEnv(process.env.PORT, "4000")) || 4000;
+const getJwtSecret = () => cleanEnv(process.env.JWT_SECRET, "dev-secret-change-me");
+const FRONTEND_URL = cleanEnv(process.env.FRONTEND_URL, "https://twiggy-app.vercel.app");
+const BACKEND_URL = cleanEnv(process.env.BACKEND_URL, `http://127.0.0.1:${PORT}`);
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "https://twiggy-app.vercel.app",
+  "https://twiggy1-one.vercel.app",
+];
+
+const ENV_ALLOWED_ORIGINS = cleanEnv(process.env.ALLOWED_ORIGINS)
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = new Set([
+  ...DEFAULT_ALLOWED_ORIGINS,
+  ...ENV_ALLOWED_ORIGINS,
+  FRONTEND_URL,
+]);
+
 const app = express();
 
 app.use(
   cors({
-    origin: true,
+    origin(origin, callback) {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 app.use(express.json({ limit: "4mb" }));
-
-const cleanEnv = (v, fallback = "") =>
-  String(v ?? fallback).trim().replace(/^["']|["']$/g, "");
-
-const PORT = Number(cleanEnv(process.env.PORT, "4000")) || 4000;
-const getJwtSecret = () => cleanEnv(process.env.JWT_SECRET, "dev-secret-change-me");
-const FRONTEND_URL = cleanEnv(process.env.FRONTEND_URL, "http://localhost:3000");
-const BACKEND_URL = cleanEnv(process.env.BACKEND_URL, `http://127.0.0.1:${PORT}`);
 
 function generateOrderId() {
   return `ORD-${Date.now()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
@@ -561,7 +584,7 @@ async function startServer() {
     console.warn("Order index sync note:", err?.message || err);
   }
   startOrderSimulator(Order);
-  app.listen(PORT, () => {
+  app.listen(PORT, "0.0.0.0", () => {
     console.log(`Twiggy backend running on :${PORT}`);
   });
 }
