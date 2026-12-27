@@ -11,8 +11,12 @@ dotenv.config({ path: path.join(__dirname, ".env") });
 const cleanEnv = (v, fallback = "") =>
   String(v ?? fallback).trim().replace(/^["']|["']$/g, "");
 
-const PORT = Number(cleanEnv(process.env.EXTERNAL_MCP_PORT, "4200")) || 4200;
-const AGENT_MCP_URL = cleanEnv(process.env.AGENT_MCP_URL, "http://localhost:4100/mcp");
+const PORT =
+  Number(cleanEnv(process.env.PORT || process.env.EXTERNAL_MCP_PORT, "4200")) || 4200;
+const AGENT_MCP_URL = cleanEnv(
+  process.env.AGENT_MCP_URL,
+  "https://twiggy-ai-p4bt.onrender.com/mcp"
+);
 const MCP_API_KEY = cleanEnv(process.env.EXTERNAL_MCP_API_KEY, ""); // optional
 
 const app = express();
@@ -58,7 +62,7 @@ app.get("/.well-known/mcp", (_req, res) => {
     transport: "streamable-http",
     endpoint: "/mcp",
     upstream: AGENT_MCP_URL,
-    auth: MCP_API_KEY ? "api-key-or-bearer" : "open-local",
+    auth: MCP_API_KEY ? "api-key-or-bearer" : "open-remote",
   });
 });
 
@@ -143,6 +147,6 @@ app.post("/mcp", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`External MCP server running on http://localhost:${PORT}/mcp -> ${AGENT_MCP_URL}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`External MCP server running on :${PORT}/mcp -> ${AGENT_MCP_URL}`);
 });
